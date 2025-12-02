@@ -1,0 +1,325 @@
+Short Executive Summary
+You’ve chosen: no AI, modal-based navigation, path-based nested folders, Google sign-in, and Linear-style UI. I’ll now lock in the data model + architecture for versioned prompts with nested folders and cloud sync, and then we’ll move to a surgical cleanup/refactor of your existing Vite+React+TS codebase. I’ll not touch code yet—first I’ll confirm a couple of details about how versioning should behave.
+
+Technical Assessment (based on your actual zip)
+
+What’s good / reusable
+
+Vite + React + TypeScript correctly configured (vite.config.ts, tsconfig.json, index.tsx).
+
+App shell and components exist and are structured sensibly:
+
+App.tsx – main state container.
+
+Sidebar.tsx – filter/collections sidebar.
+
+PromptCard.tsx – card for each prompt.
+
+PromptForm.tsx – create/edit prompt.
+
+RunPromptModal.tsx – modal currently meant for “running” prompts via Gemini.
+
+ManageCollectionsModal.tsx – managing collections (good starting point for folders).
+
+storageService.ts already abstracts localStorage for prompts + collections.
+
+Types and constants files exist (types.ts, constants.ts) and can be extended rather than invented from scratch.
+
+Styling uses Tailwind via CDN; easy to reshape into a Linear-style UI.
+
+What’s weak / currently broken
+
+types.ts is incomplete – Prompt ends with a literal ... and is missing fields and closing brace.
+
+storageService.ts also has a literal ... inside loadPrompts – invalid TypeScript.
+
+Gemini integration (geminiService.ts, plus uses in components) is now obsolete for your goals and will be removed.
+
+Several components have logic and JSX bound to Gemini (optimize, run prompt, history) that we now don’t need.
+
+Data model assumes:
+
+A flat collection: string rather than nested folder path.
+
+No versioning – just a single content string per prompt.
+
+No auth, no Firebase, no PWA, no JSON import/export.
+
+What needs improvement
+
+Data model must be redesigned for:
+
+Versioning.
+
+Nested folder paths.
+
+Cloud sync.
+
+Separation of concerns:
+
+Right now, App.tsx is doing too much (loading, filtering, view state, etc.).
+
+We should introduce a PromptRepository layer that hides local vs cloud.
+
+UI flow:
+
+We’ll move to modal-based prompt viewing:
+
+Click card → opens modal with current version + version controls.
+
+Auth & sync:
+
+Add Firebase Google sign-in at top-level and load prompts/folders per user.
+
+Proposed Enhancements (Concrete Architecture Plan)
+
+3.1 Data Model (Source of Truth)
+
+PromptVersion
+
+export interface PromptVersion {
+  id: string;        // e.g. nanoid or generateId()
+  content: string;
+  createdAt: number; // timestamp
+}
+
+
+Prompt
+
+export interface Prompt {
+  id: string;
+  title: string;
+  path: string;            // e.g. "Business/Copywriting/Email"
+  tags: string[];
+  isFavorite: boolean;
+  createdAt: number;
+  updatedAt: number;
+  versions: PromptVersion[];  // last item = current version
+}
+
+
+We drop all AI-related types (OptimizationResult, RunHistoryItem) unless you later want manual “usage history”.
+
+We can keep description?: string on the prompt if you like, at the top-level (not per version).
+
+Folder representation (path-based, no separate folder documents in v1)
+We don’t store separate Folder objects in Firestore initially. Instead:
+
+Every prompt has a path: string like "Main", "Business/Email", "Business/Email/Launch".
+
+We derive a folder tree in the front-end:
+
+export interface FolderNode {
+  name: string;              // "Business"
+  path: string;              // "Business" or "Business/Email"
+  children: FolderNode[];
+  prompts: Prompt[];
+}
+
+
+This keeps Firestore simple but still gives you true nested folders in the UI.
+
+3.2 Storage & Sync Layer
+
+Introduce a PromptRepository abstraction that the UI talks to:
+
+export interface PromptRepository {
+  getPrompts(): Promise<Prompt[]>;
+  createPrompt(data: NewPromptInput): Promise<Prompt>;
+  updatePrompt(promptId: string, updater: (prev: Prompt) => Prompt): Promise<Prompt>;
+  deletePrompt(promptId: string): Promise<void>;
+
+  // version-specific helpers
+  addVersion(promptId: string, content: string): Promise<Prompt>;
+  restoreVersion(promptId: string, versionId: string): Promise<Prompt>;
+  deleteVersion(promptId: string, versionId: string): Promise<Prompt>;
+}
+
+
+We then have:
+
+LocalPromptRepository – uses localStorage (you already have the beginnings of this in storageService.ts).
+
+FirebasePromptRepository – uses Firestore (users/{uid}/prompts/{promptId} documents).
+
+In v1, we can:
+
+Use FirebasePromptRepository only when logged in.
+
+Optionally fall back to local repository for “logged-out” state.
+
+3.3 Firebase Integration Plan
+
+New files:
+
+services/firebaseClient.ts
+
+Initialize Firebase app (only when firebaseConfig is present).
+
+Export auth and firestore instances.
+
+services/authService.ts
+
+signInWithGoogle()
+
+signOut()
+
+onAuthStateChanged subscription.
+
+services/firebasePromptRepository.ts
+
+Implements PromptRepository using Firestore.
+
+Firestore structure:
+
+users/{uid}/prompts/{promptId}
+{
+  title,
+  path,
+  tags,
+  isFavorite,
+  createdAt,
+  updatedAt,
+  versions: [
+    { id, content, createdAt },
+    ...
+  ]
+}
+
+3.4 UI / Component Structure
+
+Top-level: App.tsx (refined)
+
+Responsibilities:
+
+Handle auth state (user signed in or not).
+
+Initialize repository (Firebase vs local).
+
+Load prompts.
+
+Maintain UI filters (search, favorites, path).
+
+Pass data into:
+
+<Sidebar />
+
+<PromptGrid />
+
+<PromptModal />
+
+<PromptFormModal />
+
+<SettingsModal /> (later for export/import).
+
+Sidebar
+
+Displays folder tree derived from prompts.
+
+Allows:
+
+Creating folder (by entering a path or name under current).
+
+Selecting a folder path as active filter.
+
+Implementation detail:
+
+When creating a folder, we don’t create an empty Firestore doc; we just use the path when saving prompts. (Later we can support empty folders by adding a folders collection if you want.)
+
+PromptGrid
+
+Shows filtered prompts for:
+
+Current path (including option to “show all nested” or “just this folder”).
+
+Search query.
+
+Favorites only.
+
+PromptCard
+
+Now triggers modal on click:
+
+onOpen(promptId)
+
+Has:
+
+Title
+
+Path
+
+Tags
+
+Favorite toggle
+
+A quick-copy button for the current version content.
+
+PromptModal (versioning hub)
+Modal shows:
+
+Title, path, tags.
+
+Main textarea / read-only area for current version.
+
+Buttons:
+
+Copy current version.
+
+New Version → opens small form/textarea → call addVersion.
+
+View Versions → expands a panel with a list:
+
+Each version: timestamp, truncated preview, buttons: “Use this” (restore), “Delete”.
+
+Edit metadata (title, tags, path).
+
+Delete prompt.
+
+PromptFormModal
+
+Used for initial creation.
+
+Fields: title, path, tags, initial content.
+
+3.5 Feature: Export / Import
+
+Export
+
+Button in settings: “Export vault”.
+
+Generates JSON:
+
+{
+  "version": 1,
+  "exportedAt": 1733160000000,
+  "prompts": [ /* Prompt[] with versions */ ]
+}
+
+
+Download as promptvault-export-YYYYMMDD.json.
+
+Import
+
+File input → parse JSON → validate.
+
+Then:
+
+Option A (simpler): merge prompts based on new IDs.
+
+Option B: if ids conflict, generate new IDs or ask user (we can start with A).
+
+3.6 PWA + GitHub Pages
+
+Add vite-plugin-pwa:
+
+manifest.json (icons, name, short_name, start_url, theme_color).
+
+Service worker with:
+
+Cache static assets.
+
+GitHub Pages:
+
+Set base in vite.config.ts to the repo name.
+
+Add GitHub Actions workflow for npm install && npm run build && deploy.
