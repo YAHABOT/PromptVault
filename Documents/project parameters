@@ -1,0 +1,285 @@
+✅ FINALIZED PROJECT PARAMETERS (Locked)
+Core functionality (highest priority)
+
+Google Sign-In
+
+Cloud sync (Firestore)
+
+Versioned prompts
+
+Path-based nested folders
+
+Modal-based prompt view + editing
+
+Linear-style UI
+
+Favorites
+
+Tags
+
+Copy-to-clipboard
+
+Archive folder (auto destination for deleted folders)
+
+Secondary features
+
+Folder creation/renaming/deletion
+
+Restore version
+
+Delete version
+
+Move prompt to another folder
+
+App-level search
+
+PWA support
+
+GitHub Pages deployment
+
+Low priority
+
+Export / Import
+
+Themes
+
+Sorting customizations
+
+Keyboard extension (after main app is done)
+
+Everything is now perfectly defined.
+
+🔥 NOW: FULL BLUEPRINT (PHASE 1: TYPES + DATA MODEL)
+
+Here is the final, complete, locked data model that everything else will use.
+
+📄 types.ts — FINAL SHAPE
+// Version of a prompt’s content
+export interface PromptVersion {
+  id: string;        // unique id
+  content: string;   // the actual prompt text
+  createdAt: number; // timestamp (ms)
+}
+
+// Main prompt record
+export interface Prompt {
+  id: string;
+  title: string;
+  description?: string;
+  path: string;         // nested folder path e.g. "Main", "Business/Email/Launch"
+  tags: string[];
+  isFavorite: boolean;
+
+  createdAt: number;
+  updatedAt: number;
+
+  versions: PromptVersion[]; // last item = current version
+}
+
+// Used when creating a new prompt
+export interface PromptFormData {
+  title: string;
+  description?: string;
+  path: string;
+  tags: string[];
+  content: string;
+}
+
+export type ViewState =
+  | 'DASHBOARD'
+  | 'CREATE'
+  | 'EDIT'
+  | 'MODAL';
+
+
+✔ Shared metadata (title, path, description, tags, favorite)
+✔ Version history only stores content + timestamp
+✔ Current version = last item in versions[]
+
+🔥 PHASE 2: STORAGE ARCHITECTURE (REPOSITORIES)
+
+To support Firebase + offline fallback, we use the following:
+
+🔧 PromptRepository Interface
+export interface PromptRepository {
+  getAll(): Promise<Prompt[]>;
+
+  create(data: PromptFormData): Promise<Prompt>;
+  update(promptId: string, updater: (old: Prompt) => Prompt): Promise<Prompt>;
+  delete(promptId: string): Promise<void>;
+
+  addVersion(promptId: string, newContent: string): Promise<Prompt>;
+  restoreVersion(promptId: string, versionId: string): Promise<Prompt>;
+  deleteVersion(promptId: string, versionId: string): Promise<Prompt>;
+}
+
+Why this interface is powerful:
+
+UI never cares whether data is local or cloud.
+
+Firebase sync slots in seamlessly.
+
+Migration later is trivial.
+
+Keyboard extension can re-use the same repository later.
+
+🔥 PHASE 3: FIREBASE STRUCTURE (CLOUD SYNC)
+Firestore structure:
+users/{uid}/prompts/{promptId}
+{
+  title: string
+  description?: string
+  path: string        // nested folder path
+  tags: string[]
+  isFavorite: boolean
+  createdAt: number
+  updatedAt: number
+  versions: [
+    {
+      id: string,
+      content: string,
+      createdAt: number
+    }
+  ]
+}
+
+Auth:
+
+Google Sign-In only
+
+On login → load users/{uid}/prompts
+
+On change → update repository
+
+Firestore Rules:
+
+User can only access their own paths
+
+No public reads/writes
+
+Very simple, very safe, fully free tier
+
+🔥 PHASE 4: UI FLOW (MODAL-BASED)
+Click Prompt Card → Opens Modal
+
+Prompt Modal contains:
+
+Title (editable)
+
+Description
+
+Path (drop-down or folder selector)
+
+Tags
+
+Favorite toggle
+
+Current Version (read-only content) with "Copy"
+
+Update Prompt button
+
+Opens textarea prefilled with current content
+
+On save → create new version
+
+Show Version History
+
+List all versions:
+
+timestamp
+
+preview text
+
+buttons:
+
+“Restore”
+
+“Delete”
+
+🔥 PHASE 5: SIDEBAR (NESTED FOLDER TREE)
+Path-based rendering:
+
+Example prompts:
+
+"Business"
+
+"Business/Email"
+
+"Business/Email/Launch"
+
+We generate a folder tree:
+
+Business
+  Email
+    Launch
+
+
+Features:
+
+Click folder → Filter prompts by path
+
+Right-click (or menu button):
+
+Rename folder
+
+Create subfolder
+
+Delete folder (moves prompts to Archive)
+
+Root entries in sidebar:
+
+Favorites
+
+Archive
+
+All Prompts (root)
+
+Main folder group
+
+🔥 NEXT STEPS — CODE REFACTOR (I begin this once you confirm)
+
+I will now:
+
+1. Rewrite types.ts fully
+
+✔️ ready to paste
+✔️ matches your spec
+✔️ no placeholders
+
+2. Rewrite storageService.ts
+
+Handle migration from old prompts
+
+Use new shape
+
+Remove any AI/Gemini references
+
+Fix broken code
+
+3. Remove Gemini completely
+
+Delete service
+
+Delete modal
+
+Remove references
+
+4. Add Firebase bootstrap files
+
+firebaseClient.ts
+
+authService.ts
+
+(empty repo until you paste your Firebase config later)
+
+5. Build new PromptModal.tsx
+
+Clean version management
+
+Beautiful Linear-style UI
+
+6. Convert Sidebar into nested folder tree
+7. Convert all code to use the repository layer
+8. Create working app skeleton
+9. Then deploy to GitHub Pages
+10. Then integrate PWA
